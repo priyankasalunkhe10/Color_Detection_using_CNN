@@ -1,69 +1,67 @@
-from flask import Flask, render_template, request
-import tensorflow as tf
+from flask import Flask, render_template, request, redirect, url_for
+from tensorflow.keras.models import load_model
 from tensorflow.keras.preprocessing import image
 import numpy as np
+import cv2
 import os
+from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
+app.config['UPLOAD_FOLDER'] = 'static/uploads'
+
+model = load_model("model.h5")
+
+color_names = ["red", "green", "blue", "yellow", "orange", "black", "white"]
 
 
-model = tf.keras.models.load_model("color_cnn.h5")
+@app.route('/')
+def index():
+    return render_template("index.html")
 
+@app.route('/predict', methods=['POST'])
+def predict():
+    if 'file' not in request.files:
+        return redirect(url_for('index'))
 
-color_names = ['Black', 'Blue', 'Brown', 'Green', 'Violet', 'White', 'Orange', 'Red', 'Yellow']
+    file = request.files['file']
+    if file.filename == '':
+        return redirect(url_for('index'))
 
+    filename = secure_filename(file.filename)
+    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+    file.save(filepath)
 
-color_info = {
-    "Red": "Red is formed by long-wavelength light (~620–750 nm). RGB: (255,0,0).",
-    "Blue": "Blue is formed by short-wavelength light (~450–495 nm). RGB: (0,0,255).",
-    "Green": "Green is formed by medium-wavelength light (~495–570 nm). RGB: (0,255,0).",
-    "Yellow": "Yellow is formed by mixing red and green light. RGB: (255,255,0).",
-    "Orange": "Orange is between red and yellow (~590–620 nm). RGB: (255,165,0).",
-    "Violet": "Violet is the shortest visible wavelength (~380–450 nm). RGB: (148,0,211).",
-    "Black": "Black is the absence of visible light. RGB: (0,0,0).",
-    "White": "White is formed by the combination of all visible wavelengths. RGB: (255,255,255).",
-    "Brown": "Brown is a darkened form of orange/red with low brightness. RGB approx: (150,75,0)."
-}
-
-def predict_color(img_path):
-  
-    img = image.load_img(img_path, target_size=(28, 28))  
+    # ---- CNN Prediction ----
+    img = image.load_img(filepath, target_size=(64, 64))
     img_array = image.img_to_array(img) / 255.0
     img_array = np.expand_dims(img_array, axis=0)
 
     prediction = model.predict(img_array)
     class_idx = np.argmax(prediction)
-    confidence = np.max(prediction) * 100
-    color_name = color_names[class_idx]
-    explanation = color_info[color_name]
+    predicted_color = color_names[class_idx]
 
-    return color_name, confidence, explanation
+    # ---- OpenCV Dominant Colors ----
+    img_cv = cv2.imread(filepath)
+    img_cv = cv2.cvtColor(img_cv, cv2.COLOR_BGR2RGB)
+    img_cv = img_cv.reshape((-1, 3))
 
+    from sklearn.cluster import KMeans
+    kmeans = KMeans(n_clusters=3, random_state=42)
+    kmeans.fit(img_cv)
+    colors = kmeans.cluster_centers_.astype(int)
 
-@app.route("/", methods=["GET", "POST"])
-def index():
-    if request.method == "POST":
-        file = request.files["image"]
-        if file:
-            filepath = os.path.join("static", file.filename)
-            file.save(filepath)
-
-            color_name, confidence, explanation = predict_color(filepath)
-
-            return render_template(
-                "result.html",
-                filename=file.filename,
-                color=color_name,
-                confidence=round(confidence, 2),
-                explanation=explanation
-            )
-    return render_template("index.html")
-
-
-@app.route("/display/<filename>")
-def display_image(filename):
-    return f'<img src="/static/{filename}" width="300">'
     
+    hex_colors = ['#%02x%02x%02x' % tuple(c) for c in colors]
+
+    return render_template("result.html",
+                           filename=filename,
+                           predicted_color=predicted_color,
+                           hex_colors=hex_colors)
+
+
+@app.route('/uploads/<filename>')
+def uploaded_file(filename):
+    return url_for('static', filename='uploads/' + filename)
 
 if __name__ == "__main__":
     app.run(debug=True)
