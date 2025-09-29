@@ -9,7 +9,7 @@ from werkzeug.utils import secure_filename
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = 'static/uploads'
 
-model = load_model("model.h5")
+model = load_model("color_cnn.h5")
 
 color_names = ["red", "green", "blue", "yellow", "orange", "black", "white"]
 
@@ -32,7 +32,7 @@ def predict():
     file.save(filepath)
 
     # ---- CNN Prediction ----
-    img = image.load_img(filepath, target_size=(64, 64))
+    img = image.load_img(filepath, target_size=(28, 28))
     img_array = image.img_to_array(img) / 255.0
     img_array = np.expand_dims(img_array, axis=0)
 
